@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FileStudio v6 — OCR Editor</title>
+<style>:root{color-scheme:light dark}body{font:15px/1.45 system-ui,-apple-system,sans-serif;max-width:740px;margin:auto;padding:16px}
+button,select,input,textarea{font:inherit;padding:7px 10px;border-radius:10px;border:1px solid #8885;background:transparent;color:inherit}
+button{cursor:pointer}textarea{width:100%;box-sizing:border-box;margin-top:6px}.b{border:1px solid #8884;border-radius:14px;padding:10px;margin:10px 0}
+.b input[type=text]{width:68px}.title textarea,.heading textarea{font-weight:700;font-size:1.12em}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}</style></head><body>
+<p><a href="index.html">&larr; Back to FileStudio v6</a></p>
+<h2>OCR Editing Menu</h2>
+<input type="file" id="file" accept="image/*,application/pdf" multiple>
+<p id="msg">Choose photos or a PDF to read, or edit your saved draft below.</p>
+<div id="list"></div>
+<div class="bar"><button id="add">+ Add block</button> <label><input type="checkbox" id="ruled" checked> Ruled paper</label> <label><input type="checkbox" id="hand"> Handwriting font</label></div>
+<div class="bar"><button id="pdf">Save PDF</button> <button id="txt">Save text</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="js/ai/learn.js"></script><script src="rename/cloud.js"></script><script src="js/ai/core.js"></script><script src="js/textlayer.js"></script><script src="js/doc-render.js"></script>
+<script>
+const $ = id => document.getElementById(id), DRAFT = 'fs-editor-draft';
+let blocks = []; try { blocks = JSON.parse(localStorage.getItem(DRAFT)) || []; } catch {}
+const keep = () => { try { localStorage.setItem(DRAFT, JSON.stringify(blocks)); } catch {} };
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+function draw() {
+    $('list').textContent = ''; keep();
+    blocks.forEach((b, i) => {
+        if (b.type === 'pagebreak') { $('list').append(el('hr')); return; }
+        const box = el('div', { className: 'b ' + b.type }), type = el('select');
+        ['title', 'heading', 'item', 'bullet', 'text', 'table'].forEach(t => type.append(el('option', { value: t, textContent: t })));
+        type.value = b.type || 'text'; type.onchange = () => { b.type = type.value; draw(); };
+        const field = (key, ph) => el('input', { type: 'text', placeholder: ph, value: b[key] || '', oninput: e => { b[key] = e.target.value; keep(); } });
+        const color = el('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : '#1c203c', oninput: e => { b.color = e.target.value; keep(); } });
+        const up = el('button', { textContent: '↑', onclick: () => { if (i) { [blocks[i - 1], blocks[i]] = [b, blocks[i - 1]]; draw(); } } });
+        const del = el('button', { textContent: '✕', onclick: () => { blocks.splice(i, 1); draw(); } });
+        const orig = b.text || '';
+        box.append(type, ' ', field('number', 'No.'), ' ', field('marks', 'Marks'), ' ', color, ' ', up, ' ', del,
+            el('textarea', { rows: 2, value: orig, onchange: e => { if (window.FSOfflineLearn && orig && e.target.value !== orig) FSOfflineLearn.learnOcrEdit(orig, e.target.value); }, oninput: e => { b.text = e.target.value; keep(); } }));
+        $('list').append(box);
+    });
+}
+$('file').onchange = async () => {
+    if (window.FSAI && !FSAI.enabled()) { $('msg').textContent = 'FileStudio AI is turned off. Enable it in Settings first.'; return; }
+    const chosen = [...$('file').files]; if (!chosen.length) return;
+    const got = [];
+    try {
+        for (const [n, f] of chosen.entries()) {
+            $('msg').textContent = `Reading ${n + 1} of ${chosen.length}…`;
+            const r = await FSCloud.readPage(f);
+            if (got.length) got.push({ type: 'pagebreak' });
+            got.push(...r.blocks);
+        }
+        blocks = got; draw(); $('msg').textContent = 'Check the text against your original, then save.';
+    } catch (e) { $('msg').textContent = e.message; }
+};
+$('add').onclick = () => { blocks.push({ type: 'text', text: '' }); draw(); };
+$('pdf').onclick = async () => {
+    if (!window.jspdf) { $('msg').textContent = 'Connect once to download the PDF maker.'; return; }
+    let doc;
+    await FSDoc.render((format, orient) => { if (doc) doc.addPage(format, orient); else doc = new jspdf.jsPDF({ unit: 'pt', format, orientation: orient }); return doc; },
+        blocks, { hand: $('hand').checked, ruled: $('ruled').checked });
+    if (window.FSOfflineLearn) FSOfflineLearn.learnRender({ layout: { paper: $('ruled').checked ? 'ruled' : 'plain' }, hand: $('hand').checked });
+    doc.save('Edited document.pdf');
+};
+$('txt').onclick = () => {
+    const text = blocks.map(b => b.type === 'pagebreak' ? '' : [b.number && b.number + '.', b.text, b.marks && '(' + b.marks + ')'].filter(Boolean).join(' ')).join('\n');
+    const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'Document.txt' }); a.click();
+};
+draw();
+</script></body></html>
