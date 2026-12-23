@@ -1,0 +1,3 @@
+Caveat: Copyright 2014 The Caveat Project Authors (https://github.com/googlefonts/caveat). SIL Open Font License 1.1: https://openfontlicense.org
+
+FSUni-*.ttf: subset of DejaVu Sans (Bitstream Vera license; DejaVu changes are public domain), https://dejavu-fonts.github.io
